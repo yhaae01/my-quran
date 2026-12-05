@@ -16,6 +16,12 @@ class HijriCalendarPage extends StatefulWidget {
 class _HijriCalendarPageState extends State<HijriCalendarPage> {
   late DateTime _today;
   late HijriCalendarMonth _currentMonth;
+
+  /// The Gregorian date currently selected, i.e. the highlighted grid cell and
+  /// the date shown in the detail card. Defaults to today.
+  late DateTime _selectedDate;
+
+  /// The grid cell backing [_selectedDate] in the focused month.
   late HijriCalendarCell _selectedCell;
 
   @override
@@ -23,7 +29,25 @@ class _HijriCalendarPageState extends State<HijriCalendarPage> {
     super.initState();
     _today = widget.initialDate ?? DateTime.now();
     _currentMonth = HijriCalendarMonth.fromDate(_today, today: _today);
-    _selectedCell = _findInitialCell();
+    // Open focused on today's month with today's date selected, so the grid
+    // highlight and the detail card agree from the first frame.
+    _select(_cellFor(_today));
+  }
+
+  /// Selects [cell] and keeps the selected date, the grid highlight and the
+  /// detail card in sync.
+  void _select(HijriCalendarCell cell) {
+    _selectedCell = cell;
+    _selectedDate = cell.gregorianDate;
+  }
+
+  /// The cell in the focused month grid that shows [date]. Falls back to the
+  /// current month's reference day when [date] is outside the grid.
+  HijriCalendarCell _cellFor(DateTime date) {
+    for (final cell in _currentMonth.cells) {
+      if (DateUtils.isSameDay(cell.gregorianDate, date)) return cell;
+    }
+    return _findInitialCell();
   }
 
   HijriCalendarCell _findInitialCell() {
@@ -44,21 +68,21 @@ class _HijriCalendarPageState extends State<HijriCalendarPage> {
     setState(() {
       _today = now;
       _currentMonth = HijriCalendarMonth.fromDate(now, today: now);
-      _selectedCell = _findInitialCell();
+      _select(_cellFor(now));
     });
   }
 
   void _goToPreviousMonth() {
     setState(() {
       _currentMonth = _currentMonth.previousMonth(_today);
-      _selectedCell = _findFirstDayOfCurrentMonth();
+      _select(_findFirstDayOfCurrentMonth());
     });
   }
 
   void _goToNextMonth() {
     setState(() {
       _currentMonth = _currentMonth.nextMonth(_today);
-      _selectedCell = _findFirstDayOfCurrentMonth();
+      _select(_findFirstDayOfCurrentMonth());
     });
   }
 
@@ -74,14 +98,17 @@ class _HijriCalendarPageState extends State<HijriCalendarPage> {
 
   void _onCellTapped(HijriCalendarCell cell) {
     setState(() {
-      _selectedCell = cell;
-      // If user tapped a padding cell from another month, navigate to that month
       if (!cell.isCurrentMonth) {
+        // A padding cell belongs to an adjacent month: focus that month and
+        // keep the tapped date selected inside the new grid.
         _currentMonth = HijriCalendarMonth.fromHijri(
           cell.hijriYear,
           cell.hijriMonth,
           today: _today,
         );
+        _select(_cellFor(cell.gregorianDate));
+      } else {
+        _select(cell);
       }
     });
   }
@@ -233,10 +260,10 @@ class _HijriCalendarPageState extends State<HijriCalendarPage> {
       ),
       itemBuilder: (context, index) {
         final cell = cells[index];
-        final isSelected =
-            cell.hijriDay == _selectedCell.hijriDay &&
-            cell.hijriMonth == _selectedCell.hijriMonth &&
-            cell.hijriYear == _selectedCell.hijriYear;
+        final isSelected = DateUtils.isSameDay(
+          cell.gregorianDate,
+          _selectedDate,
+        );
 
         return _CalendarCellWidget(
           key: ValueKey('hijri_cell_${cell.hijriMonth}_${cell.hijriDay}'),

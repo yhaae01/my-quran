@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:my_quran/core/utils/hijri_utils.dart';
 import 'package:my_quran/presentation/pages/hijri_calendar_page.dart';
 
 void main() {
@@ -33,6 +34,12 @@ void main() {
       expect(find.text('1'), findsWidgets);
       expect(find.text('5'), findsWidgets);
 
+      // The initial selection is the reference (today's) date, so the detail
+      // card and the grid selection agree as soon as the page opens.
+      expect(find.text('HARI INI'), findsOneWidget);
+      expect(find.textContaining('5 Jumadil Akhir 1448 H'), findsOneWidget);
+      expect(find.text('15 November 2026'), findsOneWidget);
+
       // Verify Next Month Navigation
       final nextButton = find.byTooltip('Bulan Berikutnya');
       expect(nextButton, findsOneWidget);
@@ -49,12 +56,6 @@ void main() {
 
       expect(find.text('Jumadil Akhir 1448 H'), findsOneWidget);
 
-      // Verify "Hari Ini" button resets
-      final todayButton = find.text('Hari Ini');
-      expect(todayButton, findsOneWidget);
-      await tester.tap(todayButton);
-      await tester.pumpAndSettle();
-
       // Tapping another day on the grid updates detail card
       final day10Key = find.byKey(const ValueKey('hijri_cell_6_10'));
       expect(day10Key, findsOneWidget);
@@ -62,6 +63,23 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.textContaining('10 Jumadil Akhir 1448 H'), findsOneWidget);
+      expect(find.text('HARI INI'), findsNothing);
+
+      // Verify "Hari Ini" button resets the grid selection and the detail card
+      // to the current date.
+      final todayButton = find.text('Hari Ini');
+      expect(todayButton, findsOneWidget);
+      await tester.tap(todayButton);
+      await tester.pumpAndSettle();
+
+      final now = DateTime.now();
+      final todayMonth = HijriCalendarMonth.fromDate(now, today: now);
+      final todayCell = todayMonth.cells.firstWhere((cell) => cell.isToday);
+
+      expect(find.text(todayMonth.title), findsOneWidget);
+      expect(find.textContaining(todayCell.fullHijriLabel), findsOneWidget);
+      expect(find.text(todayCell.gregorianFormatted), findsOneWidget);
+      expect(find.text('HARI INI'), findsOneWidget);
     },
   );
 }
