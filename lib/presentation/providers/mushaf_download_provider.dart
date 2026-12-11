@@ -10,6 +10,7 @@ class MushafDownloadState {
     this.downloaded = const {},
     this.isDownloading = false,
     this.isCancelling = false,
+    this.isDeleting = false,
     this.activeSurah,
     this.error,
   });
@@ -19,6 +20,7 @@ class MushafDownloadState {
   final Set<int> downloaded;
   final bool isDownloading;
   final bool isCancelling;
+  final bool isDeleting;
 
   /// Surah currently being fetched, if any.
   final int? activeSurah;
@@ -34,6 +36,8 @@ class MushafDownloadState {
   bool get isComplete => downloadedCount >= totalSurahs;
 
   String get statusLabel {
+    if (isDeleting) return 'Menghapus unduhan…';
+    if (error != null) return 'Unduhan terhenti';
     if (isComplete) return 'Mushaf offline siap';
     if (isCancelling) return 'Menghentikan unduhan…';
     if (isDownloading) {
@@ -42,7 +46,6 @@ class MushafDownloadState {
           ? 'Menyiapkan unduhan…'
           : 'Mengunduh surah $active dari $totalSurahs ($percent%)';
     }
-    if (error != null) return 'Unduhan terhenti';
     if (downloadedCount == 0) return 'Belum diunduh';
     return 'Terunduh $downloadedCount dari $totalSurahs surah ($percent%)';
   }
@@ -51,6 +54,7 @@ class MushafDownloadState {
     Set<int>? downloaded,
     bool? isDownloading,
     bool? isCancelling,
+    bool? isDeleting,
     int? activeSurah,
     bool clearActiveSurah = false,
     String? error,
@@ -60,6 +64,7 @@ class MushafDownloadState {
       downloaded: downloaded ?? this.downloaded,
       isDownloading: isDownloading ?? this.isDownloading,
       isCancelling: isCancelling ?? this.isCancelling,
+      isDeleting: isDeleting ?? this.isDeleting,
       activeSurah: clearActiveSurah ? null : (activeSurah ?? this.activeSurah),
       error: clearError ? null : (error ?? this.error),
     );
@@ -68,6 +73,7 @@ class MushafDownloadState {
 
 class MushafDownloadNotifier extends AsyncNotifier<MushafDownloadState> {
   bool _running = false;
+  bool _deleting = false;
   bool _cancelRequested = false;
   bool _disposed = false;
 
@@ -87,7 +93,7 @@ class MushafDownloadNotifier extends AsyncNotifier<MushafDownloadState> {
   /// Downloads every surah that is not stored yet. Each finished surah is
   /// marked immediately, so stopping and starting again resumes from there.
   Future<void> startOrResume() async {
-    if (_running) return;
+    if (_running || _deleting) return;
 
     final current = state.value;
     if (current == null || current.isComplete) return;
@@ -171,6 +177,43 @@ class MushafDownloadNotifier extends AsyncNotifier<MushafDownloadState> {
       ),
     );
     _running = false;
+  }
+
+  /// Removes cached Quran text and the offline markers. The next page load
+  /// needs a connection until the mushaf is downloaded again.
+  Future<void> deleteDownload() async {
+    if (_running || _deleting) return;
+    final current = state.value;
+    if (current == null || current.downloadedCount == 0) return;
+
+    _deleting = true;
+    state = AsyncData(
+      current.copyWith(
+        isDownloading: false,
+        isCancelling: false,
+        isDeleting: true,
+        clearActiveSurah: true,
+        clearError: true,
+      ),
+    );
+
+    try {
+      await ref.read(quranRepositoryProvider).deleteOfflineMushaf();
+      if (_disposed) return;
+      state = AsyncData(const MushafDownloadState());
+    } catch (error) {
+      if (_disposed) return;
+      state = AsyncData(
+        current.copyWith(
+          isDeleting: false,
+          error: error is Failure
+              ? error.message
+              : 'Unduhan offline tidak dapat dihapus. Coba lagi.',
+        ),
+      );
+    } finally {
+      _deleting = false;
+    }
   }
 
   /// Stops after the surah currently in flight. Completed surahs stay stored.

@@ -32,4 +32,7 @@ class MushafDownloadRepositoryImpl implements MushafDownloadRepository {
     final next = {...downloadedSurahs(), surahNumber}.toList()..sort();
     await _box.put(_downloadedKey, next);
   }
+
+  @override
+  Future<void> clear() => _box.delete(_downloadedKey);
 }

@@ -89,11 +89,16 @@ class _MushafReaderPageState extends ConsumerState<MushafReaderPage> {
       settingsProvider.select((settings) => settings.arabicFontSize),
     );
     final fontScale = fontSize / AppSettings.defaultArabicFontSize;
-    final offlineReady = ref.watch(
-      mushafDownloadProvider.select(
-        (value) => value.value?.isComplete ?? false,
-      ),
-    );
+    final download = ref.watch(mushafDownloadProvider).value;
+    final offlineReady = download?.isComplete ?? false;
+    final downloadStatus = download == null
+        ? null
+        : download.isCancelling
+        ? 'Menghentikan unduhan…'
+        : download.isDownloading
+        ? 'Mengunduh ${download.downloadedCount}/'
+              '${MushafDownloadState.totalSurahs} surah • ${download.percent}%'
+        : null;
 
     final pages = <int, Widget>{
       for (var page = _currentPage - 1; page <= _currentPage + 1; page++)
@@ -200,6 +205,10 @@ class _MushafReaderPageState extends ConsumerState<MushafReaderPage> {
                     _PageFooter(
                       currentPage: _currentPage,
                       style: style,
+                      downloadProgress: downloadStatus == null
+                          ? null
+                          : download!.progress,
+                      downloadStatus: downloadStatus,
                       onPrevious: _currentPage > 1
                           ? () => _goToPage(_currentPage - 1)
                           : null,
@@ -633,12 +642,16 @@ class _PageFooter extends StatelessWidget {
   const _PageFooter({
     required this.currentPage,
     required this.style,
+    this.downloadProgress,
+    this.downloadStatus,
     this.onPrevious,
     this.onNext,
   });
 
   final int currentPage;
   final MushafStyle style;
+  final double? downloadProgress;
+  final String? downloadStatus;
   final VoidCallback? onPrevious;
   final VoidCallback? onNext;
 
@@ -700,6 +713,26 @@ class _PageFooter extends StatelessWidget {
                         ),
                       ],
                     ),
+                    if (downloadStatus != null) ...[
+                      const SizedBox(height: 4),
+                      SizedBox(
+                        width: 150,
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(3),
+                          child: LinearProgressIndicator(
+                            value: downloadProgress,
+                            minHeight: 4,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        downloadStatus!,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: theme.colorScheme.primary,
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),

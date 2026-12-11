@@ -47,6 +47,8 @@ SurahDetail _detail(int surahNumber) {
 class _FakeQuranRepository implements QuranRepository {
   final List<int> requested = [];
   Completer<void>? gate;
+  bool deletedOfflineMushaf = false;
+  Future<void> Function()? onDelete;
 
   @override
   Future<List<Surah>> getSurahs({bool forceRefresh = false}) async => [_surah];
@@ -59,6 +61,12 @@ class _FakeQuranRepository implements QuranRepository {
     requested.add(surahNumber);
     if (surahNumber == 2) await gate?.future;
     return _detail(surahNumber);
+  }
+
+  @override
+  Future<void> deleteOfflineMushaf() async {
+    deletedOfflineMushaf = true;
+    await onDelete?.call();
   }
 }
 
@@ -74,6 +82,11 @@ class _MemoryDownloadRepository implements MushafDownloadRepository {
   @override
   Future<void> markDownloaded(int surahNumber) async {
     stored.add(surahNumber);
+  }
+
+  @override
+  Future<void> clear() async {
+    stored.clear();
   }
 }
 
@@ -122,6 +135,7 @@ void main() {
     setUp(() {
       quran = _FakeQuranRepository();
       downloads = _MemoryDownloadRepository();
+      quran.onDelete = downloads.clear;
       container = ProviderContainer(
         overrides: [
           quranRepositoryProvider.overrideWithValue(quran),
@@ -143,6 +157,20 @@ void main() {
       expect(state.percent, 100);
       expect(state.isDownloading, isFalse);
       expect(downloads.stored, hasLength(MushafDownloadState.totalSurahs));
+    });
+
+    test('deleting clears markers and cached offline text', () async {
+      await container.read(mushafDownloadProvider.future);
+      final notifier = container.read(mushafDownloadProvider.notifier);
+      await notifier.startOrResume();
+
+      await notifier.deleteDownload();
+
+      final state = container.read(mushafDownloadProvider).value!;
+      expect(state.downloaded, isEmpty);
+      expect(state.isComplete, isFalse);
+      expect(quran.deletedOfflineMushaf, isTrue);
+      expect(downloads.stored, isEmpty);
     });
 
     test(

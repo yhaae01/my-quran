@@ -61,6 +61,17 @@ class QuranLocalDataSource {
     return _write(_surahDetailKey(surahNumber), detail.toJson());
   }
 
+  Future<void> deleteSurahDetail(int surahNumber) {
+    return _box.delete(_surahDetailKey(surahNumber));
+  }
+
+  Future<void> clearSurahDetails() async {
+    final keys = _box.keys.where(
+      (key) => key is String && key.startsWith('surah_detail_'),
+    );
+    await _box.deleteAll(keys);
+  }
+
   String? _read(String key, Duration ttl, {required bool allowStale}) {
     final value = _box.get(key);
     if (value is! Map) return null;

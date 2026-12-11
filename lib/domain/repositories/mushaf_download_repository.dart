@@ -7,4 +7,7 @@ abstract interface class MushafDownloadRepository {
   bool isDownloaded(int surahNumber);
 
   Future<void> markDownloaded(int surahNumber);
+
+  /// Removes every offline download marker, e.g. when freeing storage.
+  Future<void> clear();
 }

@@ -54,6 +54,7 @@ class _DownloadPanel extends ConsumerWidget {
     final isComplete = state?.isComplete ?? false;
     final isDownloading = state?.isDownloading ?? false;
     final isCancelling = state?.isCancelling ?? false;
+    final isDeleting = state?.isDeleting ?? false;
     final progress = state?.progress ?? 0;
 
     return Column(
@@ -178,7 +179,7 @@ class _DownloadPanel extends ConsumerWidget {
             ),
           ),
         ],
-        if (!isComplete) ...[
+        if (!isComplete && !isDeleting) ...[
           const SizedBox(height: 16),
           if (isDownloading)
             OutlinedButton.icon(
@@ -213,7 +214,67 @@ class _DownloadPanel extends ConsumerWidget {
             ),
           ),
         ],
+        if (!isDownloading &&
+            !isCancelling &&
+            (state?.downloadedCount ?? 0) > 0) ...[
+          const SizedBox(height: 12),
+          if (isDeleting)
+            OutlinedButton.icon(
+              onPressed: null,
+              icon: const SizedBox(
+                width: 16,
+                height: 16,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+              label: Text('Menghapus unduhan…'),
+            )
+          else
+            OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(foregroundColor: scheme.error),
+              onPressed: state == null
+                  ? null
+                  : () => _confirmDelete(context, ref, state.downloadedCount),
+              icon: const Icon(Icons.delete_outline, size: 18),
+              label: const Text('Hapus unduhan mushaf'),
+            ),
+        ],
       ],
     );
+  }
+
+  Future<void> _confirmDelete(
+    BuildContext context,
+    WidgetRef ref,
+    int surahCount,
+  ) async {
+    final scheme = Theme.of(context).colorScheme;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Hapus unduhan mushaf?'),
+        content: Text(
+          'Teks $surahCount surah yang tersimpan offline akan dihapus dari '
+          'perangkat untuk menghemat ruang. Halaman mushaf tetap bisa dibaca '
+          'setelah terhubung ke internet.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: scheme.error,
+              foregroundColor: scheme.onError,
+            ),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Hapus'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      await ref.read(mushafDownloadProvider.notifier).deleteDownload();
+    }
   }
 }

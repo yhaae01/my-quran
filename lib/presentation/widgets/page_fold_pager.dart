@@ -246,9 +246,7 @@ class _PageFoldPagerState extends State<PageFoldPager>
               final baseIndex = forward
                   ? math.min(_page + 1, widget.pageCount - 1)
                   : _page;
-              final leafIndex = forward
-                  ? _page
-                  : math.max(_page - 1, 0);
+              final leafIndex = forward ? _page : math.max(_page - 1, 0);
 
               return Stack(
                 fit: StackFit.expand,
@@ -266,12 +264,7 @@ class _PageFoldPagerState extends State<PageFoldPager>
 
   /// The turning leaf: hinged on the left edge with a little perspective, a
   /// slight drift towards the spine, and shading that deepens as it lifts.
-  Widget _buildLeaf(
-    int index,
-    double progress,
-    bool forward,
-    double width,
-  ) {
+  Widget _buildLeaf(int index, double progress, bool forward, double width) {
     // Forward: 0 → -90°, the free edge swinging away from the reader.
     // Backward: -90° → 0, the previous leaf dropping back into place.
     final angle = (forward ? -progress : progress - 1) * math.pi / 2;

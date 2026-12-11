@@ -93,6 +93,13 @@ class QuranRepositoryImpl implements QuranRepository {
     }
   }
 
+  @override
+  Future<void> deleteOfflineMushaf() async {
+    _detailMemory.clear();
+    await local.clearSurahDetails();
+    await downloads.clear();
+  }
+
   Future<Map<int, String>> _safeUthmani(int surahNumber) async {
     try {
       return await remote.fetchUthmaniVerses(surahNumber);

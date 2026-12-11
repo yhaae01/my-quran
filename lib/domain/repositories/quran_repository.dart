@@ -7,4 +7,7 @@ abstract interface class QuranRepository {
     int surahNumber, {
     bool forceRefresh = false,
   });
+
+  /// Deletes cached Quran text and all offline-mushaf markers to free storage.
+  Future<void> deleteOfflineMushaf();
 }
