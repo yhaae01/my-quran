@@ -4,10 +4,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/entities/app_settings.dart';
+import '../../domain/entities/ayah.dart';
 import '../../domain/entities/mushaf.dart';
+import '../../domain/entities/surah.dart';
+import '../providers/audio_provider.dart';
+import '../providers/bookmark_providers.dart';
 import '../providers/quran_providers.dart';
 import '../providers/reading_progress_providers.dart';
 import '../providers/settings_providers.dart';
+import '../widgets/bookmark_sheet.dart';
 import '../widgets/common_views.dart';
 import '../widgets/immersive_reader.dart';
 import '../widgets/mushaf_page_widget.dart';
@@ -26,6 +31,9 @@ class MushafReaderPage extends ConsumerStatefulWidget {
 class _MushafReaderPageState extends ConsumerState<MushafReaderPage> {
   final _pager = PageFoldPagerController();
   late int _currentPage;
+
+  /// Verse tapped on the visible page, awaiting a quick action.
+  ({Surah surah, Ayah ayah})? _selected;
 
   @override
   void initState() {
@@ -130,18 +138,40 @@ class _MushafReaderPageState extends ConsumerState<MushafReaderPage> {
               child: Column(
                 children: [
                   Expanded(
-                    child: PageFoldPager(
-                      controller: _pager,
-                      pageCount: mushafPageCount,
-                      initialPage: _currentPage - 1,
-                      // Build the neighbours up front so the peek and the fold
-                      // never wait on a provider read halfway through a drag.
-                      pageBuilder: (index) =>
-                          pages[index] ?? const SizedBox.shrink(),
-                      onPageChanged: (index) {
-                        setState(() => _currentPage = index + 1);
-                        unawaited(_recordProgress(index + 1));
-                      },
+                    child: Stack(
+                      children: [
+                        PageFoldPager(
+                          controller: _pager,
+                          pageCount: mushafPageCount,
+                          initialPage: _currentPage - 1,
+                          // Build the neighbours up front so the peek and the
+                          // fold never wait on a provider read halfway through
+                          // a drag.
+                          pageBuilder: (index) =>
+                              pages[index] ?? const SizedBox.shrink(),
+                          onPageChanged: (index) {
+                            setState(() {
+                              _currentPage = index + 1;
+                              _selected = null;
+                            });
+                            unawaited(_recordProgress(index + 1));
+                          },
+                        ),
+                        if (_selected != null)
+                          Positioned(
+                            left: 12,
+                            right: 12,
+                            // Clear the page badge in immersive mode.
+                            bottom: immersive ? 64 : 10,
+                            child: _SelectedAyahBar(
+                              surah: _selected!.surah,
+                              ayah: _selected!.ayah,
+                              onBookmark: _bookmarkSelected,
+                              onPlay: _playSelected,
+                              onCancel: _clearSelection,
+                            ),
+                          ),
+                      ],
                     ),
                   ),
                   if (!immersive)
@@ -186,14 +216,104 @@ class _MushafReaderPageState extends ConsumerState<MushafReaderPage> {
     final query = MushafPageQuery(style: style, page: pageNumber);
     final pageAsync = ref.watch(mushafPageProvider(query));
 
+    final selected = _selected;
+
     return pageAsync.when(
-      data: (page) => MushafPageWidget(page: page, fontScale: fontScale),
+      data: (page) => MushafPageWidget(
+        page: page,
+        fontScale: fontScale,
+        selectedAyah: selected == null
+            ? null
+            : (
+                surahNumber: selected.ayah.surahNumber,
+                verseNumber: selected.ayah.number,
+              ),
+        onAyahTap: _selectAyah,
+        onDismissSelection: _clearSelection,
+      ),
       loading: () => const Center(child: CircularProgressIndicator()),
       error: (error, _) => ErrorView(
         message: error.toString(),
         onRetry: () => ref.invalidate(mushafPageProvider(query)),
       ),
     );
+  }
+
+  /// Selects the tapped verse, or clears it when it is already selected.
+  void _selectAyah(Surah surah, Ayah ayah) {
+    final current = _selected;
+    if (current != null &&
+        current.ayah.surahNumber == ayah.surahNumber &&
+        current.ayah.number == ayah.number) {
+      _clearSelection();
+      return;
+    }
+    setState(() => _selected = (surah: surah, ayah: ayah));
+  }
+
+  void _clearSelection() {
+    if (_selected == null) return;
+    setState(() => _selected = null);
+  }
+
+  /// Opens the single-bookmark sheet for the selected verse. Saving it also
+  /// moves the shared reading position, which mirrors to group challenges.
+  Future<void> _bookmarkSelected() async {
+    final selected = _selected;
+    if (selected == null) return;
+
+    final ayah = selected.ayah;
+    final existing = ref.read(
+      bookmarkAtProvider((surah: ayah.surahNumber, verse: ayah.number)),
+    );
+    final style = ref.read(
+      settingsProvider.select((settings) => settings.mushafStyle),
+    );
+
+    await showBookmarkSheet(
+      context,
+      surah: selected.surah,
+      ayah: ayah,
+      existing: existing,
+      style: style,
+    );
+    if (mounted) _clearSelection();
+  }
+
+  /// Plays the selected verse through the shared recitation queue.
+  Future<void> _playSelected() async {
+    final selected = _selected;
+    if (selected == null) return;
+
+    final ayah = selected.ayah;
+    try {
+      final detail = await ref.read(
+        surahDetailProvider(ayah.surahNumber).future,
+      );
+      if (!mounted) return;
+
+      final index = detail.ayahs.indexWhere(
+        (item) => item.number == ayah.number,
+      );
+      if (index < 0) return;
+
+      await ref
+          .read(ayahAudioProvider.notifier)
+          .toggleAyah(
+            detail: detail,
+            ayahIndex: index,
+            reciter: ref.read(settingsProvider).reciter,
+          );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Audio ayat tidak dapat diputar. Periksa koneksi internet.',
+          ),
+        ),
+      );
+    }
   }
 
   void _goToPage(int page) {
@@ -242,6 +362,83 @@ class _MushafReaderPageState extends ConsumerState<MushafReaderPage> {
 
     if (!mounted || page == null) return;
     _goToPage(page);
+  }
+}
+
+/// Floating quick actions for the verse the reader just tapped.
+class _SelectedAyahBar extends StatelessWidget {
+  const _SelectedAyahBar({
+    required this.surah,
+    required this.ayah,
+    required this.onBookmark,
+    required this.onPlay,
+    required this.onCancel,
+  });
+
+  final Surah surah;
+  final Ayah ayah;
+  final VoidCallback onBookmark;
+  final VoidCallback onPlay;
+  final VoidCallback onCancel;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+
+    return Material(
+      elevation: 6,
+      color: scheme.surfaceContainerHigh,
+      borderRadius: BorderRadius.circular(16),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.touch_app_outlined, size: 18, color: scheme.primary),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    '${surah.latinName} • Ayat ${ayah.number}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                TextButton(onPressed: onCancel, child: const Text('Batal')),
+              ],
+            ),
+            const SizedBox(height: 2),
+            Row(
+              children: [
+                Expanded(
+                  child: FilledButton.icon(
+                    onPressed: onBookmark,
+                    icon: const Icon(Icons.bookmark_add_outlined, size: 18),
+                    label: const Text(
+                      'Tandai / Lanjutkan Bacaan',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                IconButton.filledTonal(
+                  tooltip: 'Putar audio',
+                  onPressed: onPlay,
+                  icon: const Icon(Icons.play_arrow_rounded),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
 
@@ -309,7 +506,7 @@ class _PageFooter extends StatelessWidget {
                         ),
                         const SizedBox(width: 4),
                         Text(
-                          'Ketuk ayat untuk menandai',
+                          'Ketuk ayat untuk memilih & menandai',
                           style: theme.textTheme.labelSmall?.copyWith(
                             color: theme.colorScheme.onSurfaceVariant,
                           ),

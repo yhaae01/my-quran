@@ -62,7 +62,12 @@ const _page = MushafPage(
   ],
 );
 
-Widget _wrap(_FakeBookmarkRepository repository) {
+Widget _wrap(
+  _FakeBookmarkRepository repository, {
+  AyahSelection? selectedAyah,
+  void Function(Surah surah, Ayah ayah)? onAyahTap,
+  VoidCallback? onDismissSelection,
+}) {
   return ProviderScope(
     overrides: [
       bookmarkRepositoryProvider.overrideWithValue(repository),
@@ -70,8 +75,15 @@ Widget _wrap(_FakeBookmarkRepository repository) {
         _FakeReadingProgressRepository(),
       ),
     ],
-    child: const MaterialApp(
-      home: Scaffold(body: MushafPageWidget(page: _page)),
+    child: MaterialApp(
+      home: Scaffold(
+        body: MushafPageWidget(
+          page: _page,
+          selectedAyah: selectedAyah,
+          onAyahTap: onAyahTap,
+          onDismissSelection: onDismissSelection,
+        ),
+      ),
     ),
   );
 }
@@ -88,11 +100,18 @@ void main() {
     expect(find.textContaining('بِسْمِ اللّٰهِ'), findsOneWidget);
   });
 
-  testWidgets('tapping an ayah opens its bookmark action sheet', (
-    tester,
-  ) async {
-    final repository = _FakeBookmarkRepository();
-    await tester.pumpWidget(_wrap(repository));
+  testWidgets('tapping an ayah reports it for selection', (tester) async {
+    Surah? tappedSurah;
+    Ayah? tappedAyah;
+    await tester.pumpWidget(
+      _wrap(
+        _FakeBookmarkRepository(),
+        onAyahTap: (surah, ayah) {
+          tappedSurah = surah;
+          tappedAyah = ayah;
+        },
+      ),
+    );
 
     // Arabic text flows right-to-left, so tap near the top-right glyph run
     // rather than the geometric centre of the full-width paragraph.
@@ -100,13 +119,76 @@ void main() {
     await tester.tapAt(tester.getTopRight(ayahText) + const Offset(-30, 24));
     await tester.pumpAndSettle();
 
-    expect(find.text('Tandai ayat'), findsOneWidget);
+    expect(tappedSurah?.number, 1);
+    expect(tappedAyah?.number, 1);
+  });
 
-    await tester.tap(find.text('Simpan sebagai Penanda Terakhir'));
+  testWidgets('tapping an ayah does not also dismiss the selection', (
+    tester,
+  ) async {
+    var tapped = false;
+    var dismissed = false;
+    await tester.pumpWidget(
+      _wrap(
+        _FakeBookmarkRepository(),
+        onAyahTap: (_, _) => tapped = true,
+        onDismissSelection: () => dismissed = true,
+      ),
+    );
+
+    final ayahText = find.textContaining('بِسْمِ اللّٰهِ');
+    await tester.tapAt(tester.getTopRight(ayahText) + const Offset(-30, 24));
     await tester.pumpAndSettle();
 
-    expect(repository.saved, hasLength(1));
-    expect(repository.saved.single.surahNumber, 1);
-    expect(repository.saved.single.verseNumber, 1);
+    expect(tapped, isTrue);
+    expect(dismissed, isFalse);
+  });
+
+  testWidgets('the selected ayah is tinted across its text span', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _wrap(
+        _FakeBookmarkRepository(),
+        selectedAyah: (surahNumber: 1, verseNumber: 1),
+      ),
+    );
+
+    final richText = tester.widget<RichText>(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is RichText &&
+            widget.text.toPlainText().contains('بِسْمِ اللّٰهِ'),
+      ),
+    );
+    TextSpan? ayahSpan;
+    richText.text.visitChildren((span) {
+      if (span is TextSpan &&
+          (span.text?.contains('بِسْمِ اللّٰهِ') ?? false)) {
+        ayahSpan = span;
+        return false;
+      }
+      return true;
+    });
+
+    expect(ayahSpan?.style?.backgroundColor, isNotNull);
+  });
+
+  testWidgets('tapping outside an ayah dismisses the selection', (
+    tester,
+  ) async {
+    var dismissed = false;
+    await tester.pumpWidget(
+      _wrap(
+        _FakeBookmarkRepository(),
+        selectedAyah: (surahNumber: 1, verseNumber: 1),
+        onDismissSelection: () => dismissed = true,
+      ),
+    );
+
+    await tester.tapAt(const Offset(4, 4));
+    await tester.pumpAndSettle();
+
+    expect(dismissed, isTrue);
   });
 }

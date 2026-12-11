@@ -12,8 +12,18 @@ import '../providers/bookmark_providers.dart';
 import 'bookmark_sheet.dart';
 import 'quran_text.dart';
 
+/// Identifies the verse currently selected in the mushaf.
+typedef AyahSelection = ({int surahNumber, int verseNumber});
+
 class MushafPageWidget extends StatelessWidget {
-  const MushafPageWidget({super.key, required this.page, this.fontScale = 1});
+  const MushafPageWidget({
+    super.key,
+    required this.page,
+    this.fontScale = 1,
+    this.selectedAyah,
+    this.onAyahTap,
+    this.onDismissSelection,
+  });
 
   final MushafPage page;
 
@@ -21,72 +31,88 @@ class MushafPageWidget extends StatelessWidget {
   /// slider also resizes the page-by-page mushaf.
   final double fontScale;
 
+  /// Verse to tint as selected, or null when nothing is selected.
+  final AyahSelection? selectedAyah;
+
+  /// Called when the reader taps a verse. When omitted, tapping opens the
+  /// bookmark sheet directly, which is the fallback for standalone pages.
+  final void Function(Surah surah, Ayah ayah)? onAyahTap;
+
+  /// Called when the reader taps outside a verse to clear the selection.
+  final VoidCallback? onDismissSelection;
+
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final palette = isDark ? _MushafPalette.dark : _MushafPalette.light;
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final fontSize = (constraints.maxWidth * 0.055 * fontScale).clamp(
-            15.0,
-            40.0,
-          );
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onDismissSelection,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final fontSize = (constraints.maxWidth * 0.055 * fontScale).clamp(
+              15.0,
+              40.0,
+            );
 
-          return DecoratedBox(
-            decoration: BoxDecoration(
-              color: palette.background,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(
-                color: palette.accent.withValues(alpha: 0.55),
-                width: 1.5,
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: isDark ? 0.3 : 0.08),
-                  blurRadius: 18,
-                  offset: const Offset(0, 6),
-                ),
-              ],
-            ),
-            child: Container(
-              margin: const EdgeInsets.all(6),
+            return DecoratedBox(
               decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(6),
+                color: palette.background,
+                borderRadius: BorderRadius.circular(10),
                 border: Border.all(
-                  color: palette.accent.withValues(alpha: 0.35),
+                  color: palette.accent.withValues(alpha: 0.55),
+                  width: 1.5,
                 ),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: isDark ? 0.3 : 0.08),
+                    blurRadius: 18,
+                    offset: const Offset(0, 6),
+                  ),
+                ],
               ),
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
-                child: Column(
-                  children: [
-                    _PageHeader(page: page, palette: palette),
-                    const SizedBox(height: 8),
-                    Container(
-                      height: 1,
-                      color: palette.accent.withValues(alpha: 0.3),
-                    ),
-                    const SizedBox(height: 10),
-                    Expanded(
-                      child: SingleChildScrollView(
-                        child: _PageContent(
-                          page: page,
-                          palette: palette,
-                          fontSize: fontSize,
+              child: Container(
+                margin: const EdgeInsets.all(6),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(
+                    color: palette.accent.withValues(alpha: 0.35),
+                  ),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
+                  child: Column(
+                    children: [
+                      _PageHeader(page: page, palette: palette),
+                      const SizedBox(height: 8),
+                      Container(
+                        height: 1,
+                        color: palette.accent.withValues(alpha: 0.3),
+                      ),
+                      const SizedBox(height: 10),
+                      Expanded(
+                        child: SingleChildScrollView(
+                          child: _PageContent(
+                            page: page,
+                            palette: palette,
+                            fontSize: fontSize,
+                            selectedAyah: selectedAyah,
+                            onAyahTap: onAyahTap,
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 6),
-                    _PageFooter(page: page, palette: palette),
-                  ],
+                      const SizedBox(height: 6),
+                      _PageFooter(page: page, palette: palette),
+                    ],
+                  ),
                 ),
               ),
-            ),
-          );
-        },
+            );
+          },
+        ),
       ),
     );
   }
@@ -146,11 +172,15 @@ class _PageContent extends StatelessWidget {
     required this.page,
     required this.palette,
     required this.fontSize,
+    this.selectedAyah,
+    this.onAyahTap,
   });
 
   final MushafPage page;
   final _MushafPalette palette;
   final double fontSize;
+  final AyahSelection? selectedAyah;
+  final void Function(Surah surah, Ayah ayah)? onAyahTap;
 
   @override
   Widget build(BuildContext context) {
@@ -214,6 +244,8 @@ class _PageContent extends StatelessWidget {
           style: page.style,
           palette: palette,
           fontSize: fontSize,
+          selectedAyah: selectedAyah,
+          onAyahTap: onAyahTap,
         ),
       );
     }
@@ -267,8 +299,9 @@ class _SurahHeading extends StatelessWidget {
 /// Flowing text of one surah's verses on the page.
 ///
 /// Every verse is its own tappable [TextSpan] so the reader can tap an ayah
-/// directly, without leaving the mushaf, to open its bookmark action sheet.
-/// The saved verse gets a soft tinted background.
+/// directly, without leaving the mushaf, to select it for bookmarking. The
+/// selection gets a stronger tint than the saved verse, and painting it as a
+/// span background leaves wrapping and right-to-left flow untouched.
 class _AyahFlow extends ConsumerStatefulWidget {
   const _AyahFlow({
     required this.ayahs,
@@ -276,6 +309,8 @@ class _AyahFlow extends ConsumerStatefulWidget {
     required this.style,
     required this.palette,
     required this.fontSize,
+    this.selectedAyah,
+    this.onAyahTap,
   });
 
   final List<Ayah> ayahs;
@@ -283,6 +318,8 @@ class _AyahFlow extends ConsumerStatefulWidget {
   final MushafStyle style;
   final _MushafPalette palette;
   final double fontSize;
+  final AyahSelection? selectedAyah;
+  final void Function(Surah surah, Ayah ayah)? onAyahTap;
 
   @override
   ConsumerState<_AyahFlow> createState() => _AyahFlowState();
@@ -301,6 +338,13 @@ class _AyahFlowState extends ConsumerState<_AyahFlow> {
     final surah = widget.surah;
     if (surah == null) return;
 
+    final onAyahTap = widget.onAyahTap;
+    if (onAyahTap != null) {
+      onAyahTap(surah, ayah);
+      return;
+    }
+
+    // Standalone page without a selection owner: keep the direct shortcut.
     final existing = ref.read(
       bookmarkAtProvider((surah: ayah.surahNumber, verse: ayah.number)),
     );
@@ -331,21 +375,27 @@ class _AyahFlowState extends ConsumerState<_AyahFlow> {
           bookmark.verseNumber,
     };
 
+    final selected = widget.selectedAyah;
     final spans = <InlineSpan>[];
     for (final ayah in widget.ayahs) {
       final isSaved = savedVerses.contains(ayah.number);
+      final isSelected =
+          selected != null &&
+          selected.surahNumber == ayah.surahNumber &&
+          selected.verseNumber == ayah.number;
+      final highlight = isSelected
+          ? widget.palette.accent.withValues(alpha: 0.32)
+          : isSaved
+          ? widget.palette.accent.withValues(alpha: 0.16)
+          : null;
       spans.add(
         TextSpan(
           text: '${ayah.arabicFor(widget.style)}\u00A0',
           recognizer: _recognizerFor(ayah),
           mouseCursor: SystemMouseCursors.click,
-          style: isSaved
-              ? TextStyle(
-                  backgroundColor: widget.palette.accent.withValues(
-                    alpha: 0.16,
-                  ),
-                )
-              : null,
+          style: highlight == null
+              ? null
+              : TextStyle(backgroundColor: highlight),
         ),
       );
       spans.add(
@@ -355,7 +405,8 @@ class _AyahFlowState extends ConsumerState<_AyahFlow> {
           mouseCursor: SystemMouseCursors.click,
           style: TextStyle(
             fontSize: widget.fontSize * 0.72,
-            color: widget.palette.accent,
+            color: isSelected ? widget.palette.ink : widget.palette.accent,
+            backgroundColor: highlight,
           ),
         ),
       );
