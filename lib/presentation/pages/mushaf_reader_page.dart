@@ -366,7 +366,7 @@ class _MushafReaderPageState extends ConsumerState<MushafReaderPage> {
 }
 
 /// Floating quick actions for the verse the reader just tapped.
-class _SelectedAyahBar extends StatelessWidget {
+class _SelectedAyahBar extends ConsumerWidget {
   const _SelectedAyahBar({
     required this.surah,
     required this.ayah,
@@ -382,9 +382,18 @@ class _SelectedAyahBar extends StatelessWidget {
   final VoidCallback onCancel;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    final audio = ref.watch(ayahAudioProvider);
+
+    // The shared queue may have advanced to another verse, so only this
+    // selected verse counts as "now playing".
+    final isCurrent =
+        audio.surahNumber == ayah.surahNumber &&
+        audio.ayahNumber == ayah.number;
+    final isPlaying = isCurrent && audio.isPlaying;
+    final isLoading = isCurrent && audio.isLoading;
 
     return Material(
       elevation: 6,
@@ -398,16 +407,35 @@ class _SelectedAyahBar extends StatelessWidget {
           children: [
             Row(
               children: [
-                Icon(Icons.touch_app_outlined, size: 18, color: scheme.primary),
+                Icon(
+                  isPlaying ? Icons.graphic_eq : Icons.touch_app_outlined,
+                  size: 18,
+                  color: scheme.primary,
+                ),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: Text(
-                    '${surah.latinName} • Ayat ${ayah.number}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.labelLarge?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        '${surah.latinName} • Ayat ${ayah.number}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelLarge?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      if (isLoading || isPlaying)
+                        Text(
+                          isLoading ? 'Memuat audio…' : 'Sedang diputar',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: scheme.primary,
+                          ),
+                        ),
+                    ],
                   ),
                 ),
                 TextButton(onPressed: onCancel, child: const Text('Batal')),
@@ -428,10 +456,26 @@ class _SelectedAyahBar extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 8),
-                IconButton.filledTonal(
-                  tooltip: 'Putar audio',
-                  onPressed: onPlay,
-                  icon: const Icon(Icons.play_arrow_rounded),
+                Tooltip(
+                  message: isPlaying || isLoading
+                      ? 'Hentikan audio'
+                      : 'Putar audio',
+                  child: IconButton.filledTonal(
+                    onPressed: isPlaying || isLoading
+                        ? () => ref.read(ayahAudioProvider.notifier).stop()
+                        : onPlay,
+                    icon: isLoading
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : Icon(
+                            isPlaying
+                                ? Icons.stop_rounded
+                                : Icons.play_arrow_rounded,
+                          ),
+                  ),
                 ),
               ],
             ),
