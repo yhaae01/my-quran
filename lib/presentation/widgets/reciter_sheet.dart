@@ -44,9 +44,8 @@ class _ReciterSheet extends ConsumerWidget {
     });
 
     final surah = detail?.surah;
-    final progress = surah == null
-        ? null
-        : downloads?.progressFor(selected.id, surah.number);
+    final job = downloads?.job;
+    final jobForReciter = job?.reciter.id == selected.id ? job : null;
     final isDownloaded = surah == null
         ? false
         : downloads?.isSurahDownloaded(
@@ -150,7 +149,8 @@ class _ReciterSheet extends ConsumerWidget {
                 surah: surah,
                 reciter: selected,
                 audioUrls: audioUrls,
-                progress: progress,
+                job: jobForReciter,
+                anyJobActive: job?.isActive ?? false,
                 isDownloaded: isDownloaded,
                 isLoading: downloadsAsync.isLoading,
               ),
@@ -166,7 +166,8 @@ class _DownloadSection extends ConsumerWidget {
     required this.surah,
     required this.reciter,
     required this.audioUrls,
-    required this.progress,
+    required this.job,
+    required this.anyJobActive,
     required this.isDownloaded,
     required this.isLoading,
   });
@@ -174,14 +175,16 @@ class _DownloadSection extends ConsumerWidget {
   final Surah surah;
   final Reciter reciter;
   final List<String> audioUrls;
-  final double? progress;
+  final AudioDownloadJob? job;
+  final bool anyJobActive;
   final bool isDownloaded;
   final bool isLoading;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
-    final isDownloading = progress != null;
+    final isDownloading = job?.isActive == true;
+    final progress = isDownloading ? job!.progress : null;
 
     return Container(
       padding: const EdgeInsets.fromLTRB(20, 14, 20, 18),
@@ -231,7 +234,8 @@ class _DownloadSection extends ConsumerWidget {
             LinearProgressIndicator(value: progress),
             const SizedBox(height: 8),
             Text(
-              'Mengunduh ${(progress! * 100).round()}%',
+              '${job!.title} • ${job!.completedFiles}/'
+              '${job!.totalFiles} berkas (${job!.percent}%)',
               textAlign: TextAlign.center,
               style: theme.textTheme.labelSmall?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
@@ -239,9 +243,14 @@ class _DownloadSection extends ConsumerWidget {
             ),
           ] else if (isDownloaded)
             OutlinedButton.icon(
-              onPressed: () => ref
-                  .read(audioDownloadsProvider.notifier)
-                  .deleteSurah(reciter: reciter, surahNumber: surah.number),
+              onPressed: anyJobActive
+                  ? null
+                  : () => ref
+                        .read(audioDownloadsProvider.notifier)
+                        .deleteSurah(
+                          reciter: reciter,
+                          surahNumber: surah.number,
+                        ),
               icon: const Icon(Icons.delete_outline),
               label: const Text('Hapus unduhan'),
             )
@@ -255,7 +264,7 @@ class _DownloadSection extends ConsumerWidget {
             )
           else
             FilledButton.icon(
-              onPressed: isLoading || isDownloading || audioUrls.isEmpty
+              onPressed: isLoading || anyJobActive || audioUrls.isEmpty
                   ? null
                   : () {
                       ref
@@ -264,6 +273,7 @@ class _DownloadSection extends ConsumerWidget {
                             reciter: reciter,
                             surahNumber: surah.number,
                             audioUrls: audioUrls,
+                            title: 'Audio ${surah.latinName}',
                           );
                     },
               icon: const Icon(Icons.download_outlined),

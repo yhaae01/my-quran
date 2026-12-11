@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/entities/app_settings.dart';
 import '../providers/settings_providers.dart';
+import '../widgets/audio_download_settings.dart';
 import '../widgets/mushaf_download_card.dart';
 import '../widgets/mushaf_style_sheet.dart';
 import '../widgets/prayer_location_sheet.dart';
@@ -174,6 +175,10 @@ class SettingsPage extends ConsumerWidget {
               onTap: () => showReciterSheet(context),
             ),
           ),
+          const SizedBox(height: 10),
+          const MurottalDownloadCard(),
+          const SizedBox(height: 10),
+          const AudioStorageCard(),
           const _SectionTitle('Waktu Shalat'),
           Card(
             child: Column(
