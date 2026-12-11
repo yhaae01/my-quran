@@ -3,18 +3,22 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/error/failure.dart';
 import '../../domain/entities/app_settings.dart';
 import '../../domain/entities/ayah.dart';
 import '../../domain/entities/mushaf.dart';
 import '../../domain/entities/surah.dart';
 import '../providers/audio_provider.dart';
 import '../providers/bookmark_providers.dart';
+import '../providers/connectivity_provider.dart';
+import '../providers/mushaf_download_provider.dart';
 import '../providers/quran_providers.dart';
 import '../providers/reading_progress_providers.dart';
 import '../providers/settings_providers.dart';
 import '../widgets/bookmark_sheet.dart';
 import '../widgets/common_views.dart';
 import '../widgets/immersive_reader.dart';
+import '../widgets/mushaf_download_card.dart';
 import '../widgets/mushaf_page_widget.dart';
 import '../widgets/mushaf_style_sheet.dart';
 import '../widgets/page_fold_pager.dart';
@@ -85,6 +89,11 @@ class _MushafReaderPageState extends ConsumerState<MushafReaderPage> {
       settingsProvider.select((settings) => settings.arabicFontSize),
     );
     final fontScale = fontSize / AppSettings.defaultArabicFontSize;
+    final offlineReady = ref.watch(
+      mushafDownloadProvider.select(
+        (value) => value.value?.isComplete ?? false,
+      ),
+    );
 
     final pages = <int, Widget>{
       for (var page = _currentPage - 1; page <= _currentPage + 1; page++)
@@ -103,7 +112,9 @@ class _MushafReaderPageState extends ConsumerState<MushafReaderPage> {
                   children: [
                     const Text('Mushaf'),
                     Text(
-                      style.label,
+                      offlineReady
+                          ? '${style.label} • Offline siap'
+                          : style.label,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.labelSmall?.copyWith(
@@ -113,6 +124,17 @@ class _MushafReaderPageState extends ConsumerState<MushafReaderPage> {
                   ],
                 ),
                 actions: [
+                  IconButton(
+                    tooltip: offlineReady
+                        ? 'Mushaf offline siap'
+                        : 'Unduh semua mushaf',
+                    onPressed: () => showMushafDownloadSheet(context),
+                    icon: Icon(
+                      offlineReady
+                          ? Icons.offline_pin_outlined
+                          : Icons.download_for_offline_outlined,
+                    ),
+                  ),
                   IconButton(
                     tooltip: 'Gaya mushaf',
                     onPressed: () => showMushafStyleSheet(context),
@@ -232,11 +254,32 @@ class _MushafReaderPageState extends ConsumerState<MushafReaderPage> {
         onDismissSelection: _clearSelection,
       ),
       loading: () => const Center(child: CircularProgressIndicator()),
-      error: (error, _) => ErrorView(
-        message: error.toString(),
-        onRetry: () => ref.invalidate(mushafPageProvider(query)),
-      ),
+      error: (error, _) {
+        if (_isOfflineFailure(error)) {
+          return _OfflinePageNotice(
+            pageNumber: pageNumber,
+            onRetry: () => ref.invalidate(mushafPageProvider(query)),
+            onDownload: _downloadAllMushaf,
+          );
+        }
+        return ErrorView(
+          message: error.toString(),
+          onRetry: () => ref.invalidate(mushafPageProvider(query)),
+        );
+      },
     );
+  }
+
+  bool _isOfflineFailure(Object error) {
+    return error is Failure &&
+        (error.kind == FailureKind.network ||
+            error.kind == FailureKind.timeout);
+  }
+
+  /// Starts (or resumes) the whole-mushaf download and shows its progress.
+  void _downloadAllMushaf() {
+    unawaited(ref.read(mushafDownloadProvider.notifier).startOrResume());
+    showMushafDownloadSheet(context);
   }
 
   /// Selects the tapped verse, or clears it when it is already selected.
@@ -478,6 +521,106 @@ class _SelectedAyahBar extends ConsumerWidget {
                   ),
                 ),
               ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Shown when a page cannot be composed because part of its text is missing
+/// from the device. It retries by itself when the network comes back or when
+/// the whole-mushaf download finishes.
+class _OfflinePageNotice extends ConsumerWidget {
+  const _OfflinePageNotice({
+    required this.pageNumber,
+    required this.onRetry,
+    required this.onDownload,
+  });
+
+  final int pageNumber;
+  final VoidCallback onRetry;
+  final VoidCallback onDownload;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+
+    ref.listen(connectivityProvider, (previous, next) {
+      final before = previous?.value;
+      final after = next.value;
+      if (before != null &&
+          !hasNetworkConnection(before) &&
+          after != null &&
+          hasNetworkConnection(after)) {
+        onRetry();
+      }
+    });
+    ref.listen(mushafDownloadProvider, (previous, next) {
+      final before = previous?.value?.isComplete ?? false;
+      final after = next.value?.isComplete ?? false;
+      if (!before && after) onRetry();
+    });
+
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(28),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 72,
+              height: 72,
+              decoration: BoxDecoration(
+                color: scheme.secondaryContainer.withValues(alpha: 0.6),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                Icons.wifi_off_rounded,
+                size: 34,
+                color: scheme.onSecondaryContainer,
+              ),
+            ),
+            const SizedBox(height: 18),
+            Text(
+              'Halaman ini belum tersedia offline',
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Halaman $pageNumber memuat surah yang belum diunduh. '
+              'Sambungkan internet lalu coba lagi, atau unduh seluruh mushaf '
+              'agar semua halaman bisa dibaca tanpa jaringan.',
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: scheme.onSurfaceVariant,
+                height: 1.5,
+              ),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 20),
+            FilledButton.tonalIcon(
+              onPressed: onRetry,
+              icon: const Icon(Icons.refresh),
+              label: const Text('Coba lagi'),
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: onDownload,
+              icon: const Icon(Icons.download_rounded, size: 18),
+              label: const Text('Unduh semua mushaf'),
+            ),
+            const SizedBox(height: 14),
+            Text(
+              'Kami akan mencoba lagi otomatis saat koneksi kembali.',
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
+              textAlign: TextAlign.center,
             ),
           ],
         ),

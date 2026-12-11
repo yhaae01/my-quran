@@ -23,6 +23,7 @@ import '../../data/repositories/auth_repository_impl.dart';
 import '../../data/repositories/bookmark_repository_impl.dart';
 import '../../data/repositories/challenge_repository_impl.dart';
 import '../../data/repositories/location_repository_impl.dart';
+import '../../data/repositories/mushaf_download_repository_impl.dart';
 import '../../data/repositories/mushaf_repository_impl.dart';
 import '../../data/repositories/prayer_reminder_repository_impl.dart';
 import '../../data/repositories/prayer_times_repository_impl.dart';
@@ -35,6 +36,7 @@ import '../../domain/repositories/auth_repository.dart';
 import '../../domain/repositories/bookmark_repository.dart';
 import '../../domain/repositories/challenge_repository.dart';
 import '../../domain/repositories/location_repository.dart';
+import '../../domain/repositories/mushaf_download_repository.dart';
 import '../../domain/repositories/mushaf_repository.dart';
 import '../../domain/repositories/prayer_reminder_repository.dart';
 import '../../domain/repositories/prayer_times_repository.dart';
@@ -125,11 +127,17 @@ final Provider<QuranLocalDataSource> quranLocalDataSourceProvider =
       (ref) => QuranLocalDataSource(ref.watch(quranCacheBoxProvider)),
     );
 
+final Provider<MushafDownloadRepository> mushafDownloadRepositoryProvider =
+    Provider<MushafDownloadRepository>(
+      (ref) => MushafDownloadRepositoryImpl(ref.watch(quranCacheBoxProvider)),
+    );
+
 final Provider<QuranRepository> quranRepositoryProvider =
     Provider<QuranRepository>(
       (ref) => QuranRepositoryImpl(
         remote: ref.watch(quranRemoteDataSourceProvider),
         local: ref.watch(quranLocalDataSourceProvider),
+        downloads: ref.watch(mushafDownloadRepositoryProvider),
       ),
     );
 

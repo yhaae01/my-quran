@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/entities/app_settings.dart';
 import '../providers/settings_providers.dart';
+import '../widgets/mushaf_download_card.dart';
 import '../widgets/mushaf_style_sheet.dart';
 import '../widgets/prayer_location_sheet.dart';
 import '../widgets/prayer_reminder_settings.dart';
@@ -159,6 +160,8 @@ class SettingsPage extends ConsumerWidget {
               ],
             ),
           ),
+          const _SectionTitle('Mushaf offline'),
+          const MushafDownloadCard(),
           const _SectionTitle('Audio'),
           Card(
             child: ListTile(

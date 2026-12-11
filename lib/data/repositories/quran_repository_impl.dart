@@ -1,14 +1,20 @@
 import '../../core/error/failure.dart';
 import '../../domain/entities/surah.dart';
+import '../../domain/repositories/mushaf_download_repository.dart';
 import '../../domain/repositories/quran_repository.dart';
 import '../datasources/quran_local_data_source.dart';
 import '../datasources/quran_remote_data_source.dart';
 
 class QuranRepositoryImpl implements QuranRepository {
-  QuranRepositoryImpl({required this.remote, required this.local});
+  QuranRepositoryImpl({
+    required this.remote,
+    required this.local,
+    required this.downloads,
+  });
 
   final QuranRemoteDataSource remote;
   final QuranLocalDataSource local;
+  final MushafDownloadRepository downloads;
 
   List<Surah>? _surahMemory;
   final Map<int, SurahDetail> _detailMemory = {};
@@ -53,7 +59,12 @@ class QuranRepositoryImpl implements QuranRepository {
       final memory = _detailMemory[surahNumber];
       if (memory != null) return memory;
 
-      final cached = local.readSurahDetail(surahNumber);
+      // Downloaded installs must never wait on the cache TTL: read the stored
+      // text straight away so a page turn has no network dependency.
+      final cached = local.readSurahDetail(
+        surahNumber,
+        allowStale: downloads.isDownloaded(surahNumber),
+      );
       if (cached != null) {
         final detail = cached.toEntity();
         _detailMemory[surahNumber] = detail;
