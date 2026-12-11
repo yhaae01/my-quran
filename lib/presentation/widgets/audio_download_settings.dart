@@ -599,62 +599,233 @@ class _JobPanel extends StatelessWidget {
   }
 }
 
+/// Reciters that currently have at least one downloaded ayah.
+typedef _ReciterStorage = ({Reciter reciter, int fileCount});
+
+List<_ReciterStorage> _downloadedReciters(AudioDownloadState? downloads) {
+  if (downloads == null) return const [];
+  return [
+    for (final reciter in Reciter.all)
+      if (downloads.fileCountForReciter(reciter.id) > 0)
+        (
+          reciter: reciter,
+          fileCount: downloads.fileCountForReciter(reciter.id),
+        ),
+  ];
+}
+
 class AudioStorageCard extends ConsumerWidget {
   const AudioStorageCard({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final downloads = ref.watch(audioDownloadsProvider).value;
+    final entries = _downloadedReciters(downloads);
+    final totalFiles = entries.fold<int>(0, (sum, e) => sum + e.fileCount);
+
+    final String subtitle;
+    if (downloads == null) {
+      subtitle = 'Menghitung penyimpanan…';
+    } else if (entries.isEmpty) {
+      subtitle = 'Belum ada murottal terunduh';
+    } else {
+      subtitle =
+          '${entries.length} qori • $totalFiles berkas • '
+          '± ${formatAudioSize(totalFiles * estimatedAyahAudioBytes)}';
+    }
+
+    return Card(
+      child: ListTile(
+        leading: const Icon(Icons.audio_file_outlined),
+        title: const Text('Penyimpanan audio'),
+        subtitle: Text(subtitle),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => showAudioStorageSheet(context),
+      ),
+    );
+  }
+}
+
+Future<void> showAudioStorageSheet(BuildContext context) {
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    builder: (_) => const _AudioStorageSheet(),
+  );
+}
+
+class _AudioStorageSheet extends ConsumerWidget {
+  const _AudioStorageSheet();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final downloads = ref.watch(audioDownloadsProvider).value;
-    final job = downloads?.job;
+    final jobActive = downloads?.job?.isActive == true;
+    final entries = _downloadedReciters(downloads);
+    final totalFiles = entries.fold<int>(0, (sum, e) => sum + e.fileCount);
 
-    return Card(
-      child: Column(
-        children: [
-          ListTile(
-            leading: const Icon(Icons.audio_file_outlined),
-            title: const Text('Penyimpanan audio'),
-            subtitle: const Text(
-              'Hapus murottal per qori untuk mengosongkan ruang perangkat.',
-            ),
-          ),
-          const Divider(height: 1),
-          for (var index = 0; index < Reciter.all.length; index++) ...[
-            if (index > 0) const Divider(height: 1),
-            _StorageTile(
-              reciter: Reciter.all[index],
-              fileCount:
-                  downloads?.fileCountForReciter(Reciter.all[index].id) ?? 0,
-              jobActive: job?.isActive == true,
-            ),
-          ],
-          if (downloads == null)
-            const Padding(
-              padding: EdgeInsets.fromLTRB(16, 8, 16, 14),
-              child: LinearProgressIndicator(minHeight: 3),
-            ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
-            child: Row(
-              children: [
-                Icon(
-                  Icons.info_outline,
-                  size: 15,
-                  color: scheme.onSurfaceVariant,
-                ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    'Ukuran penyimpanan adalah perkiraan. Audio terunduh '
-                    'otomatis dipakai saat memutar murottal.',
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: scheme.onSurfaceVariant,
-                      height: 1.4,
+    return SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.8,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Penyimpanan audio',
+                    style: theme.textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
+                  const SizedBox(height: 4),
+                  Text(
+                    downloads == null
+                        ? 'Menghitung penyimpanan…'
+                        : entries.isEmpty
+                        ? 'Hapus murottal untuk mengosongkan ruang perangkat.'
+                        : '${entries.length} qori • $totalFiles berkas • '
+                              '± ${formatAudioSize(totalFiles * estimatedAyahAudioBytes)}',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (downloads == null)
+              const Padding(
+                padding: EdgeInsets.fromLTRB(20, 8, 20, 24),
+                child: LinearProgressIndicator(minHeight: 3),
+              )
+            else if (entries.isEmpty)
+              _EmptyStorageState(scheme: scheme, theme: theme)
+            else ...[
+              const Divider(height: 1),
+              Flexible(
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  padding: EdgeInsets.zero,
+                  itemCount: entries.length,
+                  separatorBuilder: (_, _) => const Divider(height: 1),
+                  itemBuilder: (context, index) {
+                    final entry = entries[index];
+                    return ListTile(
+                      leading: CircleAvatar(
+                        radius: 16,
+                        backgroundColor: scheme.primaryContainer,
+                        child: Text(
+                          entry.reciter.id,
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: scheme.onPrimaryContainer,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      title: Text(entry.reciter.name),
+                      subtitle: Text(
+                        '${entry.fileCount} berkas • ± '
+                        '${formatAudioSize(entry.fileCount * estimatedAyahAudioBytes)}',
+                      ),
+                      trailing: IconButton(
+                        tooltip: 'Hapus audio ${entry.reciter.name}',
+                        onPressed: jobActive
+                            ? null
+                            : () => _confirmDeleteReciter(
+                                context,
+                                ref,
+                                entry.reciter,
+                                entry.fileCount,
+                              ),
+                        icon: Icon(
+                          Icons.delete_outline,
+                          color: jobActive ? null : scheme.error,
+                        ),
+                      ),
+                    );
+                  },
                 ),
-              ],
+              ),
+              const Divider(height: 1),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                child: OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: scheme.error,
+                    side: BorderSide(
+                      color: scheme.error.withValues(alpha: 0.4),
+                    ),
+                  ),
+                  onPressed: jobActive
+                      ? null
+                      : () => _confirmDeleteAll(context, ref, entries),
+                  icon: const Icon(Icons.delete_sweep_outlined, size: 18),
+                  label: const Text('Hapus semua audio'),
+                ),
+              ),
+            ],
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+              child: Text(
+                jobActive
+                    ? 'Unduhan sedang berjalan. Hentikan dulu untuk menghapus '
+                          'audio.'
+                    : 'Ukuran penyimpanan adalah perkiraan. Audio terunduh '
+                          'otomatis dipakai saat memutar murottal.',
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                  height: 1.4,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _EmptyStorageState extends StatelessWidget {
+  const _EmptyStorageState({required this.scheme, required this.theme});
+
+  final ColorScheme scheme;
+  final ThemeData theme;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
+      child: Column(
+        children: [
+          Icon(
+            Icons.folder_open_rounded,
+            size: 44,
+            color: scheme.onSurfaceVariant,
+          ),
+          const SizedBox(height: 10),
+          Text(
+            'Belum ada audio terunduh',
+            style: theme.textTheme.bodyMedium?.copyWith(
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Unduh murottal dari bagian di atas agar bisa diputar tanpa '
+            'internet.',
+            textAlign: TextAlign.center,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: scheme.onSurfaceVariant,
+              height: 1.4,
             ),
           ),
         ],
@@ -663,85 +834,80 @@ class AudioStorageCard extends ConsumerWidget {
   }
 }
 
-class _StorageTile extends ConsumerWidget {
-  const _StorageTile({
-    required this.reciter,
-    required this.fileCount,
-    required this.jobActive,
-  });
-
-  final Reciter reciter;
-  final int fileCount;
-  final bool jobActive;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context);
-    final notDownloaded = fileCount == 0;
-
-    return ListTile(
-      leading: CircleAvatar(
-        radius: 16,
-        child: Text(
-          reciter.id,
-          style: theme.textTheme.labelSmall?.copyWith(
-            fontWeight: FontWeight.w700,
-          ),
+Future<bool> _confirmDelete(
+  BuildContext context,
+  String title,
+  String message,
+) async {
+  final scheme = Theme.of(context).colorScheme;
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      title: Text(title),
+      content: Text(message),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(dialogContext).pop(false),
+          child: const Text('Batal'),
         ),
-      ),
-      title: Text(reciter.name),
-      subtitle: Text(
-        notDownloaded
-            ? 'Belum ada audio terunduh'
-            : '$fileCount berkas • ± '
-                  '${formatAudioSize(fileCount * estimatedAyahAudioBytes)}',
-      ),
-      trailing: notDownloaded
-          ? null
-          : IconButton(
-              tooltip: 'Hapus audio ${reciter.name}',
-              onPressed: jobActive ? null : () => _confirmDelete(context, ref),
-              icon: Icon(
-                Icons.delete_outline,
-                color: jobActive ? null : theme.colorScheme.error,
-              ),
-            ),
-    );
-  }
-
-  Future<void> _confirmDelete(BuildContext context, WidgetRef ref) async {
-    final scheme = Theme.of(context).colorScheme;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Hapus audio terunduh?'),
-        content: Text(
-          'Semua audio murottal dari ${reciter.name} ($fileCount berkas) akan '
-          'dihapus dari perangkat. Audio bisa diunduh ulang kapan saja.',
+        FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: scheme.error,
+            foregroundColor: scheme.onError,
+          ),
+          onPressed: () => Navigator.of(dialogContext).pop(true),
+          child: const Text('Hapus'),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('Batal'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: scheme.error,
-              foregroundColor: scheme.onError,
-            ),
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('Hapus'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true) return;
-    await ref.read(audioDownloadsProvider.notifier).deleteReciter(reciter);
-    if (!context.mounted) return;
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text('Audio ${reciter.name} dihapus.')));
+      ],
+    ),
+  );
+  return confirmed == true;
+}
+
+Future<void> _confirmDeleteReciter(
+  BuildContext context,
+  WidgetRef ref,
+  Reciter reciter,
+  int fileCount,
+) async {
+  final confirmed = await _confirmDelete(
+    context,
+    'Hapus audio terunduh?',
+    'Semua audio murottal dari ${reciter.name} ($fileCount berkas) akan '
+        'dihapus dari perangkat. Audio bisa diunduh ulang kapan saja.',
+  );
+  if (!confirmed) return;
+  await ref.read(audioDownloadsProvider.notifier).deleteReciter(reciter);
+  if (!context.mounted) return;
+  ScaffoldMessenger.of(
+    context,
+  ).showSnackBar(SnackBar(content: Text('Audio ${reciter.name} dihapus.')));
+}
+
+Future<void> _confirmDeleteAll(
+  BuildContext context,
+  WidgetRef ref,
+  List<_ReciterStorage> entries,
+) async {
+  final totalFiles = entries.fold<int>(0, (sum, e) => sum + e.fileCount);
+  final confirmed = await _confirmDelete(
+    context,
+    'Hapus semua audio?',
+    'Seluruh audio murottal terunduh ($totalFiles berkas dari '
+        '${entries.length} qori) akan dihapus dari perangkat. Audio bisa '
+        'diunduh ulang kapan saja.',
+  );
+  if (!confirmed) return;
+
+  for (final entry in entries) {
+    await ref
+        .read(audioDownloadsProvider.notifier)
+        .deleteReciter(entry.reciter);
   }
+  if (!context.mounted) return;
+  ScaffoldMessenger.of(context).showSnackBar(
+    const SnackBar(content: Text('Semua audio terunduh dihapus.')),
+  );
 }
 
 class _SurahPickerSheet extends ConsumerStatefulWidget {
